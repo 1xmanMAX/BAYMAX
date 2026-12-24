@@ -1,19 +1,25 @@
+import asyncio
 import base64
 import io
 import json
 import shutil
+import sqlite3
 import urllib.error
 import urllib.request
+from dataclasses import replace
 from datetime import datetime, time, timedelta
 from pathlib import Path
 
 import numpy as np
 import pytest
+from mcp.client import Client
 
 from baymax import alerts as alerts_module
 from baymax import config as cfg
+from baymax import storage
 from baymax.alerts import Alerts, telegram_request
 from baymax.config import Rule
+from baymax.connector import build_server
 from baymax.detector import Person
 from baymax.faces import FaceRecognizer
 from baymax.guard import Guard
@@ -292,3 +298,48 @@ def test_face_crop_includes_whole_head_when_person_is_close():
     faces.identify(frame, Person(50, 50, 340, 400, 0.9))  # busto
     faces.identify(frame, Person(50, 50, 100, 400, 0.9))  # cuerpo entero
     assert [shape[0] for shape in seen] == [400, 200]
+
+
+def ask(config, tool, **arguments):
+    """Llama al conector como lo haría Hermes, con el protocolo real."""
+
+    async def call():
+        async with Client(build_server(config)) as client:
+            return await client.call_tool(tool, arguments)
+
+    return asyncio.run(call())
+
+
+def test_connector_answers_who_was_there_last_night(config, zones):
+    guard = Guard(config, FakeDetector(), FakeFaces(), FakeAlerts())
+    frame = np.zeros((120, 160, 3), np.uint8)
+    for i in range(200):
+        guard.process(frame, i, THREE_AM + timedelta(seconds=i))
+    guard.close()
+    night = {"desde": "2025-12-31T22:00:00", "hasta": "2026-01-01T07:00:00"}
+
+    rows = json.loads(ask(config, "visitas", solo_avisos=True, **night).content[0].text)["visitas"]
+    assert [(r["persona"], r["inicio"]) for r in rows] == [("Desconocido", "2026-01-01T03:00:00")]
+    assert json.loads(ask(config, "resumen", **night).content[0].text)["visitas_con_aviso"] == 1
+    photos = ask(config, "fotos_de_avisos", **night).content
+    assert [c.type for c in photos] == ["text", "text", "image", "text", "image"]
+
+    day = {"desde": "2026-01-01T08:00:00", "hasta": "2026-01-01T20:00:00"}
+    assert json.loads(ask(config, "visitas", **day).content[0].text)["visitas"] == []
+    assert [c.type for c in ask(config, "fotos_de_avisos", **day).content] == ["text"]
+
+
+def test_connector_reports_problems_instead_of_empty_answers(config):
+    assert ask(config, "visitas").is_error  # sin historial todavía
+    config = replace(config, panel_port=1)
+    assert ask(config, "estado_actual").is_error
+    Guard(config, FakeDetector(), FakeFaces(), FakeAlerts()).close()
+    bad = ask(config, "visitas", desde="ayer")
+    assert bad.is_error and "2026-01-31T03:00:00" in bad.content[0].text
+
+
+def test_history_is_opened_read_only(config):
+    Guard(config, FakeDetector(), FakeFaces(), FakeAlerts()).close()
+    with storage._read(config.data_dir / "historial.db") as db:
+        with pytest.raises(sqlite3.OperationalError):
+            db.execute("DELETE FROM visitas")

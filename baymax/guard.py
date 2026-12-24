@@ -11,7 +11,7 @@ from .alerts import Alerts
 from .camera import LiveCamera
 from .config import Config
 from .motion import MotionDetector
-from .storage import UNKNOWN, ClipRecorder, History, purge
+from .storage import NAME_FORMAT, UNKNOWN, ClipRecorder, History, purge
 from .tracker import Track, Tracker
 from .zones import Zones
 
@@ -63,7 +63,7 @@ class Guard:
 
     def _alarm(self, alarms, frame, drawn, now: datetime) -> None:
         jpeg = _jpeg(drawn)
-        (self.captures / f"{now:%Y-%m-%d_%H-%M-%S-%f}.jpg").write_bytes(jpeg)
+        (self.captures / f"{now:{NAME_FORMAT}-%f}.jpg").write_bytes(jpeg)
         self.clips.start(now, frame)
         for track, rule in alarms:
             seconds = round(track.zone_seconds)

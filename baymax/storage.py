@@ -3,6 +3,7 @@
 import sqlite3
 import time
 from collections import deque
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 
@@ -10,6 +11,11 @@ import cv2
 import numpy as np
 
 from .tracker import Track
+
+
+# Nombre de fotos y vídeos: la hora del aviso.
+NAME_FORMAT = "%Y-%m-%d_%H-%M-%S"
+UNKNOWN = "Desconocido"
 
 
 class History:
@@ -51,15 +57,43 @@ class History:
         self.db.close()
 
 
-UNKNOWN = "Desconocido"
+def _read(path: Path):
+    """Abre el historial sin permiso para modificarlo."""
+    if not path.exists():
+        raise RuntimeError("Todavía no hay historial: BAYMAX no ha empezado a vigilar.")
+    return closing(sqlite3.connect(f"{path.resolve().as_uri()}?mode=ro", uri=True))
 
 
-def statistics(path: Path, since: datetime, person: str = "") -> dict:
-    """Resumen para el panel. `person` vacío = todos."""
-    db = sqlite3.connect(path)
-    try:
-        where = "WHERE inicio >= ?"
-        params: list = [since.isoformat(timespec="seconds")]
+def visits(
+    path: Path, since: datetime, until: datetime, person="", only_alerts=False, limit=100
+) -> list[dict]:
+    with _read(path) as db:
+        rows = db.execute(
+            f"""SELECT inicio, fin, COALESCE(persona, '{UNKNOWN}'), tipo, segundos_en_zona, reglas
+                FROM visitas
+                WHERE inicio <= :until AND fin >= :since
+                  AND (:person = '' OR COALESCE(persona, '{UNKNOWN}') = :person)
+                  AND (NOT :only_alerts OR reglas != '')
+                ORDER BY inicio DESC LIMIT :limit""",
+            {
+                "since": since.isoformat(timespec="seconds"),
+                "until": until.isoformat(timespec="seconds"),
+                "person": person,
+                "only_alerts": only_alerts,
+                "limit": limit,
+            },
+        ).fetchall()
+    keys = ("inicio", "fin", "persona", "tipo", "segundos_en_zona", "avisos")
+    return [dict(zip(keys, row)) for row in rows]
+
+
+def statistics(
+    path: Path, since: datetime, person: str = "", until: datetime = datetime.max
+) -> dict:
+    """Totales del periodo. `person` vacío = todos."""
+    with _read(path) as db:
+        where = "WHERE inicio >= ? AND inicio <= ?"
+        params: list = [since.isoformat(timespec="seconds"), until.isoformat(timespec="seconds")]
         everyone = [
             row[0]
             for row in db.execute(
@@ -93,8 +127,6 @@ def statistics(path: Path, since: datetime, person: str = "") -> dict:
         alerts = db.execute(
             f"SELECT COUNT(*) FROM visitas {where} AND reglas != ''", params
         ).fetchone()[0]
-    finally:
-        db.close()
     return {
         "nombres": everyone,
         "horas": hours,
@@ -129,7 +161,7 @@ class ClipRecorder:
     def start(self, moment: datetime, frame: np.ndarray) -> None:
         if self.writer is not None:
             return
-        path = self.folder / f"{moment:%Y-%m-%d_%H-%M-%S}.mp4"
+        path = self.folder / f"{moment:{NAME_FORMAT}}.mp4"
         self.size = (frame.shape[1], frame.shape[0])
         self.writer = cv2.VideoWriter(
             str(path), cv2.VideoWriter_fourcc(*"mp4v"), self.fps, self.size

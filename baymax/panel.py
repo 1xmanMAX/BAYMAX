@@ -28,6 +28,8 @@ def start_panel(guard: Guard, host: str, port: int, password: str) -> ThreadingH
                 self._send(200, PAGE.read_bytes(), "text/html; charset=utf-8")
             elif url.path == "/video":
                 self._video()
+            elif url.path == "/api/foto":
+                self._photo()
             elif url.path == "/api/estado":
                 self._json(guard.state())
             elif url.path == "/api/estadisticas":
@@ -74,6 +76,13 @@ def start_panel(guard: Guard, host: str, port: int, password: str) -> ThreadingH
             since = today - timedelta(days=days - 1)
             path = guard.config.data_dir / "historial.db"
             self._json(statistics(path, since, query.get("persona", [""])[0]))
+
+        def _photo(self) -> None:
+            _, jpeg = guard.next_view(0, timeout=0)
+            if guard.online and jpeg:
+                self._send(200, jpeg, "image/jpeg")
+            else:
+                self._json({"error": "La cámara no da imagen"}, 503)
 
         def _video(self) -> None:
             self.send_response(200)

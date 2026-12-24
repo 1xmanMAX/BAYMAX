@@ -60,6 +60,31 @@ Para probar tus reglas con una grabación, como si fueran las 3 de la mañana:
 .venv/bin/python -m baymax video grabacion.mp4 --hora 03:00
 ```
 
+## Preguntarle a Hermes
+
+[Hermes](https://github.com/NousResearch/hermes-agent) es un asistente de código abierto que
+habla por Telegram. BAYMAX se conecta a él para responder preguntas como "¿quién estuvo anoche
+en la puerta?", "¿a qué hora suele llegar Ana?" o "mándame una foto de la puerta".
+
+1. Instala Hermes con las instrucciones de su página, en este mismo ordenador, y elige un modelo.
+2. Conéctalo a tu Telegram con `hermes gateway setup`. Puede usar **el mismo bot** que BAYMAX:
+   así avisos y preguntas quedan en un solo chat. Pon tu número en `TELEGRAM_ALLOWED_USERS`
+   para que nadie más pueda preguntarle.
+3. Ejecuta esto, y luego el comando que te muestre:
+
+```bash
+.venv/bin/python -m baymax hermes
+```
+
+Hermes solo puede **leer** a través de BAYMAX: no puede apagar la vigilancia ni borrar el
+historial con este conector. Los avisos salen directos de BAYMAX, aunque Hermes esté parado.
+
+**Privacidad:** las respuestas y las fotos que pidas pasan por el modelo de IA que elijas en
+Hermes. Si no quieres que salgan de casa, usa un modelo local. Para no compartir fotos nunca,
+desmarca `foto_actual` y `fotos_de_avisos` con `hermes mcp configure baymax`.
+
+El conector usa el estándar MCP, así que también sirve para otros asistentes compatibles.
+
 ## Elegir la cámara
 
 Imprescindible: **RTSP**, visión nocturna y IP65 si va a la intemperie. Para hablar por ella,
@@ -80,6 +105,7 @@ Colócala a la altura del rostro o poco más: desde muy arriba el reconocimiento
 |---|---|---|
 | [YOLOX](https://github.com/Megvii-BaseDetection/YOLOX) | Apache 2.0 | **En uso**: detecta personas |
 | [YuNet y SFace](https://github.com/opencv/opencv_zoo) | MIT y Apache 2.0 | **En uso**: rostros |
+| [Hermes](https://github.com/NousResearch/hermes-agent) | MIT | **En uso** (opcional): asistente por Telegram |
 | [go2rtc](https://github.com/AlexxIT/go2rtc) | MIT | **Siguiente**: hablar por el altavoz de la cámara (Tapo, Xiaomi, Tuya...) |
 | [ESPectre](https://github.com/francescopace/espectre) | GPL 3 | **Después**: movimiento por Wi-Fi con una placa ESP32. No cuenta ni identifica personas |
 | [Silent-Face-Anti-Spoofing](https://github.com/minivision-ai/Silent-Face-Anti-Spoofing) | Apache 2.0 | **Después**: detectar fotos falsas |

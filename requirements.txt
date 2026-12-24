@@ -1,2 +1,4 @@
 numpy>=2
 opencv-python-headless>=4.10
+# Conector para Hermes u otro asistente
+mcp>=2,<3

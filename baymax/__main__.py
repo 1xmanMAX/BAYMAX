@@ -1,4 +1,5 @@
 import argparse
+import shlex
 import signal
 import sys
 from dataclasses import replace
@@ -24,6 +25,8 @@ def main() -> int:
     video = commands.add_parser("video", help="prueba las reglas con un vídeo grabado")
     video.add_argument("archivo")
     video.add_argument("--hora", type=time.fromisoformat, default=time(3), help="ej. 03:00")
+    commands.add_parser("hermes", help="muestra cómo conectar el asistente Hermes")
+    commands.add_parser("mcp", help="conector para asistentes (lo arranca Hermes, no tú)")
     args = parser.parse_args()
     try:
         return COMMANDS[args.command](cfg.load(args.config), args)
@@ -91,7 +94,37 @@ def cmd_test_alert(config: cfg.Config, args) -> int:
     return 0 if ok else 1
 
 
-COMMANDS = {"vigilar": cmd_watch, "video": cmd_video, "probar-aviso": cmd_test_alert}
+def cmd_mcp(config: cfg.Config, args) -> int:
+    try:
+        from .connector import build_server
+    except ImportError as e:
+        raise RuntimeError(f"Falta instalar requirements.txt: {e}") from e
+    build_server(config).run()
+    return 0
+
+
+def cmd_hermes(config: cfg.Config, args) -> int:
+    root = Path(__file__).resolve().parent.parent
+    # sys.executable sin resolver: resolverlo saldría del entorno virtual.
+    parts = ["hermes", "mcp", "add", "baymax", "--env", f"PYTHONPATH={root}",
+             "--command", sys.executable, "--args", "-m", "baymax",
+             "--config", str(args.config.resolve()), "mcp"]
+    print("Con Hermes ya instalado, ejecuta esto una sola vez:\n")
+    if sys.platform == "win32":
+        print("& " + " ".join(f"'{p}'" if " " in p or "=" in p else p for p in parts))
+    else:
+        print(shlex.join(parts))
+    print("\nLuego pregúntale: ¿quién estuvo anoche en la puerta?")
+    return 0
+
+
+COMMANDS = {
+    "vigilar": cmd_watch,
+    "video": cmd_video,
+    "probar-aviso": cmd_test_alert,
+    "hermes": cmd_hermes,
+    "mcp": cmd_mcp,
+}
 
 if __name__ == "__main__":
     sys.exit(main())
