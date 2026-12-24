@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BAYMAX</title>
+<style>
+:root{color-scheme:light;--page:#f5f5f4;--surface:#fff;--text:#191919;--muted:#666;--line:#e3e3e1;--in:#257de0;--out:#f47230;--bad:#c62f30}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--page:#111;--surface:#191919;--text:#efefef;--muted:#9c9c9c;--line:#333;--in:#338ced;--out:#e76624;--bad:#f08485}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--page);color:var(--text);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:16px;display:grid;gap:16px;grid-template-columns:minmax(0,2fr) minmax(0,1fr)}
+header{grid-column:1/-1;display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+h1{font-size:20px;margin:0}h2{font-size:15px;margin:0 0 10px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:10px;padding:14px;min-width:0}
+.wide{grid-column:1/-1}.muted{color:var(--muted)}.bad{color:var(--bad);font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#stage{position:relative;line-height:0;background:#000;border-radius:6px;overflow:hidden;min-height:120px}
+#stage img{width:100%}#stage svg{position:absolute;inset:0;width:100%;height:100%;display:none;cursor:crosshair;touch-action:manipulation}
+#stage.editing svg{display:block}
+button,select{font:inherit;color:inherit;background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:7px 12px;min-height:36px}
+button{cursor:pointer}button:focus-visible,select:focus-visible,rect:focus-visible{outline:2px solid var(--in);outline-offset:1px}
+[hidden]{display:none!important}
+ul{list-style:none;margin:0;padding:0}li{padding:9px 0;border-top:1px solid var(--line)}li:first-child{border:0}
+.big{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:7px 10px 7px 0;border-top:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-weight:500;border:0}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.key{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+#chart{position:relative}#chart svg{display:block;width:100%}#chart text{fill:var(--muted);font-size:12px}
+#tip{position:absolute;top:0;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:7px;padding:7px 10px;font-size:13px;box-shadow:0 2px 8px #0003;white-space:nowrap}
+summary{cursor:pointer;padding:8px 0}
+@media(max-width:760px){main{grid-template-columns:minmax(0,1fr)}}
+</style>
+</head>
+<body>
+<main>
+<header><h1 id="camera">BAYMAX</h1><span id="status" class="muted" role="status">Conectando…</span></header>
+
+<section>
+  <div id="stage"><img id="video" src="/video" alt="Cámara en directo"><svg id="editor" viewBox="0 0 1 1" preserveAspectRatio="none"></svg></div>
+  <div class="row" style="margin-top:12px" id="tools">
+    <button data-zone="zona">Dibujar zona vigilada</button>
+    <button data-zone="puerta">Dibujar puerta</button>
+  </div>
+  <div class="row" style="margin-top:12px" id="editing" hidden>
+    <button id="save">Guardar</button><button id="undo">Quitar último punto</button><button id="cancel">Cancelar</button>
+  </div>
+  <p class="muted" id="hint" style="margin:10px 0 0">Naranja: zona donde se cuentan los segundos. Verde: la puerta.</p>
+</section>
+
+<section><h2>Ahora en la imagen</h2><ul id="people"></ul></section>
+
+<div class="wide row">
+  <label>Periodo <select id="days"><option value="1">Hoy</option><option value="7" selected>7 días</option><option value="30">30 días</option><option value="365">Un año</option></select></label>
+  <label>Persona <select id="person"><option value="">Todas</option></select></label>
+</div>
+
+<section class="wide">
+  <h2>Entradas y salidas por hora</h2>
+  <p class="row muted" style="margin:0 0 8px"><span><i class="key" style="background:var(--in)"></i>Entradas</span><span><i class="key" style="background:var(--out)"></i>Salidas</span><span id="totals"></span></p>
+  <div id="chart"></div>
+  <details><summary>Ver como tabla</summary><div class="scroll"><table id="hours"></table></div></details>
+</section>
+<section class="wide"><h2>Por persona</h2><div class="scroll"><table id="byPerson"></table></div></section>
+<section class="wide"><h2>Últimos movimientos</h2><div class="scroll"><table id="latest"></table></div></section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const NS = "http://www.w3.org/2000/svg";
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text !== undefined) e.textContent = text; if (cls) e.className = cls; return e; };
+const svg = (tag, attrs, parent) => { const e = document.createElementNS(NS, tag); for (const k in attrs) e.setAttribute(k, attrs[k]); parent?.append(e); return e; };
+const clock = s => `${Math.floor(s / 60)}:${String(Math.round(s) % 60).padStart(2, "0")}`;
+const when = iso => new Date(iso).toLocaleString("es", {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"});
+const KIND = {entrada: "Entró", salida: "Salió", paso: "Pasó"};
+
+// --- En directo ---
+let state = null, wasOnline = true;
+async function refreshState() {
+  try {
+    const r = await fetch("/api/estado");
+    if (!r.ok) throw 0;
+    state = await r.json();
+    $("camera").textContent = state.camara;
+    $("status").textContent = state.en_linea ? "● En directo" : "⚠ La cámara no da imagen";
+    $("status").className = state.en_linea ? "muted" : "bad";
+    if (!wasOnline) $("video").src = "/video?" + Date.now();
+    wasOnline = true;
+    $("people").replaceChildren(...(state.personas.length ? state.personas.map(p => {
+      const li = el("li");
+      li.append(el("div", `${p.id} · ${p.nombre}`));
+      li.append(p.en_zona ? el("div", clock(p.segundos) + " en la zona", "big") : el("div", "Fuera de la zona", "muted"));
+      if (p.avisos.length) li.append(el("div", "⚠ " + p.avisos.join(", "), "bad"));
+      return li;
+    }) : [el("li", "Nadie", "muted")]));
+  } catch {
+    wasOnline = false;
+    $("status").textContent = "⚠ BAYMAX no responde";
+    $("status").className = "bad";
+  }
+  setTimeout(refreshState, 1000);
+}
+
+// --- Dibujar zonas ---
+let editing = null, points = [];
+function drawEditor() {
+  const s = $("editor"), color = editing === "zona" ? "#ffa500" : "#3cbe50";
+  s.replaceChildren();
+  svg("polygon", {points: points.map(p => p.join()).join(" "), fill: color, "fill-opacity": .25, stroke: color, "stroke-width": 2, "vector-effect": "non-scaling-stroke"}, s);
+  for (const [x, y] of points) svg("path", {d: `M${x} ${y}h0`, stroke: "#fff", "stroke-width": 10, "stroke-linecap": "round", "vector-effect": "non-scaling-stroke"}, s);
+}
+function setEditing(name) {
+  editing = name; points = [];
+  $("stage").classList.toggle("editing", !!name);
+  $("tools").hidden = !!name; $("editing").hidden = !name;
+  $("hint").textContent = !name ? "Naranja: zona donde se cuentan los segundos. Verde: la puerta."
+    : name === "zona" ? "Toca las esquinas de la zona. Cuenta el centro del cuerpo, no los pies."
+    : "Toca las esquinas del hueco de la puerta. Quien desaparece ahí, entró. Quien aparece ahí, salió.";
+  drawEditor();
+}
+document.querySelectorAll("[data-zone]").forEach(b => b.onclick = () => state && setEditing(b.dataset.zone));
+$("editor").onclick = e => {
+  const r = $("editor").getBoundingClientRect(), c = v => Math.min(1, Math.max(0, +v.toFixed(4)));
+  points.push([c((e.clientX - r.left) / r.width), c((e.clientY - r.top) / r.height)]);
+  drawEditor();
+};
+$("undo").onclick = () => { points.pop(); drawEditor(); };
+$("cancel").onclick = () => setEditing(null);
+$("save").onclick = async () => {
+  if (points.length < 3) { $("hint").textContent = "Hacen falta 3 puntos o más."; return; }
+  try {
+    const r = await fetch("/api/zonas", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({zona: state.zona, puerta: state.puerta, [editing]: points})});
+    if (!r.ok) throw new Error((await r.json()).error);
+    state[editing] = points;
+    setEditing(null);
+  } catch (e) { $("hint").textContent = "No se guardó. " + e.message; }
+};
+
+// --- Estadísticas ---
+let stats = null;
+function fillTable(id, heads, rows, numeric) {
+  const row = (cells, tag) => { const tr = el("tr"); cells.forEach((c, i) => tr.append(el(tag, c, numeric.includes(i) ? "num" : ""))); return tr; };
+  $(id).replaceChildren(row(heads, "th"), ...rows.map(r => row(r, "td")));
+  if (!rows.length) { const td = el("td", "Todavía no hay datos en este periodo.", "muted"); td.colSpan = heads.length; const tr = el("tr"); tr.append(td); $(id).append(tr); }
+}
+function column(x, y, w, h) { const r = Math.min(4, h, w / 2); return `M${x} ${y + h}v${r - h}q0 ${-r} ${r} ${-r}h${w - 2 * r}q${r} 0 ${r} ${r}v${h - r}z`; }
+function drawChart() {
+  if (!stats) return;
+  const box = $("chart"), W = box.clientWidth, H = 210, L = 30, B = 22, T = 8;
+  const top = Math.max(4, ...stats.horas.flatMap(h => [h.entrada, h.salida]));
+  const step = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000].find(s => top / s <= 4) ?? Math.ceil(top / 4);
+  const max = Math.ceil(top / step) * step, y = v => T + (H - T - B) * (1 - v / max);
+  const s = svg("svg", {height: H, viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": "Entradas y salidas por hora"});
+  for (let v = 0; v <= max; v += step) {
+    svg("line", {x1: L, x2: W, y1: y(v), y2: y(v), stroke: "var(--line)"}, s);
+    svg("text", {x: L - 8, y: y(v) + 4, "text-anchor": "end"}, s).textContent = v;
+  }
+  const slot = (W - L) / 24, bar = Math.min(14, (slot - 5) / 2);
+  const tip = el("div"); tip.id = "tip"; tip.hidden = true;
+  stats.horas.forEach((h, i) => {
+    const mid = L + slot * (i + .5);
+    if (h.entrada) svg("path", {d: column(mid - 1 - bar, y(h.entrada), bar, y(0) - y(h.entrada)), fill: "var(--in)"}, s);
+    if (h.salida) svg("path", {d: column(mid + 1, y(h.salida), bar, y(0) - y(h.salida)), fill: "var(--out)"}, s);
+    if (i % (W < 560 ? 6 : 3) === 0) svg("text", {x: mid, y: H - 5, "text-anchor": "middle"}, s).textContent = h.hora + " h";
+    const hit = svg("rect", {x: L + slot * i, y: T, width: slot, height: H - T - B, fill: "var(--text)", "fill-opacity": 0, tabindex: 0, "aria-label": `${h.hora} h: ${h.entrada} entradas, ${h.salida} salidas`}, s);
+    const show = () => {
+      hit.setAttribute("fill-opacity", .06);
+      tip.replaceChildren(el("div", `${h.hora}:00 a ${h.hora}:59`, "muted"));
+      for (const [k, color, label] of [["entrada", "--in", "entradas"], ["salida", "--out", "salidas"]]) {
+        const d = el("div"), key = el("i", "", "key"); key.style.cssText = `background:var(${color});height:3px;vertical-align:middle`;
+        d.append(key, el("strong", h[k]), " " + label); tip.append(d);
+      }
+      tip.hidden = false;
+      tip.style.left = Math.max(0, Math.min(W - tip.offsetWidth, mid + (mid > W / 2 ? -tip.offsetWidth - slot : slot))) + "px";
+    };
+    const hide = () => { hit.setAttribute("fill-opacity", 0); tip.hidden = true; };
+    hit.onpointerenter = hit.onfocus = show; hit.onpointerleave = hit.onblur = hide;
+  });
+  box.replaceChildren(s, tip);
+}
+let statsRequest = 0;
+async function refreshStats() {
+  const mine = ++statsRequest, q = new URLSearchParams({dias: $("days").value, persona: $("person").value});
+  try {
+    const r = await fetch("/api/estadisticas?" + q);
+    if (!r.ok || mine !== statsRequest) return;
+    stats = await r.json();
+  } catch { return; }
+  const chosen = $("person").value, names = [...new Set([...stats.nombres, ...(chosen ? [chosen] : [])])];
+  $("person").replaceChildren(new Option("Todas", ""), ...names.map(n => new Option(n, n)));
+  $("person").value = chosen;
+  const sum = k => stats.horas.reduce((a, h) => a + h[k], 0);
+  $("totals").textContent = `${sum("entrada")} entradas, ${sum("salida")} salidas, ${sum("paso")} pasos sin entrar, ${stats.avisos} con aviso`;
+  if (!$("chart").contains(document.activeElement)) drawChart();
+  fillTable("hours", ["Hora", "Entradas", "Salidas", "Pasos"], stats.horas.map(h => [h.hora + ":00", h.entrada, h.salida, h.paso]), [1, 2, 3]);
+  fillTable("byPerson", ["Persona", "Entradas", "Salidas", "Pasos", "Última vez"], stats.personas.map(p => [p.nombre, p.entrada, p.salida, p.paso, when(p.ultima)]), [1, 2, 3]);
+  fillTable("latest", ["Cuándo", "Persona", "Qué hizo", "En la zona", "Avisos"], stats.ultimas.map(u => [when(u.inicio), u.nombre, KIND[u.tipo], clock(u.segundos), u.reglas || "–"]), [3]);
+}
+$("days").onchange = $("person").onchange = refreshStats;
+new ResizeObserver(drawChart).observe($("chart"));
+refreshState(); refreshStats(); setInterval(refreshStats, 15000);
+</script>
+</body>
+</html>

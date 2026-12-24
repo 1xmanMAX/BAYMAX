@@ -1,0 +1,66 @@
+# Copia este archivo a config.toml y edítalo.
+# Las claves NO van aquí, van en .env (mira el README).
+# La zona vigilada y la puerta se dibujan desde el panel, no aquí.
+
+[camara]
+nombre = "Puerta"
+# Imágenes analizadas por segundo. 3 basta para medir permanencia y gasta poca CPU.
+fps = 3
+# Avisar si la cámara lleva este tiempo sin dar imagen (corte de luz, sabotaje...).
+segundos_sin_senal = 60
+
+[deteccion]
+# Parte de la imagen que debe cambiar para contar como movimiento (0.002 = 0,2 %).
+movimiento = 0.002
+# 0 a 1. Súbelo si confunde objetos con personas, bájalo si no detecta a alguien.
+confianza = 0.45
+# Si la persona desaparece menos de este tiempo, su contador sigue.
+segundos_de_gracia = 8
+
+[rostros]
+# Parecido mínimo (0 a 1) para dar a alguien por conocido.
+# Súbelo si confunde personas. No bajes de 0.36.
+parecido = 0.4
+
+# Cada regla salta una sola vez por persona y visita. Añade las que quieras.
+# solo_desconocidos = true: no salta con quien esté en datos/personas.
+[[reglas]]
+nombre = "Alguien parado de noche"
+desde = "00:00"
+hasta = "05:30"
+segundos = 60
+solo_desconocidos = false
+altavoz = false
+
+[[reglas]]
+nombre = "ALARMA: desconocido en la puerta de madrugada"
+desde = "00:00"
+hasta = "05:30"
+segundos = 180
+solo_desconocidos = true
+altavoz = true
+
+[[reglas]]
+nombre = "Desconocido mucho rato en la puerta"
+desde = "05:30"
+hasta = "00:00"
+segundos = 600
+solo_desconocidos = true
+altavoz = false
+
+[altavoz]
+# Programa que reproduce el mensaje de voz. Vacío = sin altavoz.
+# Altavoz conectado al ordenador:
+# comando = ["ffplay", "-nodisp", "-autoexit", "-loglevel", "error", "aviso.mp3"]
+comando = []
+
+[panel]
+# 127.0.0.1 = solo este ordenador. 0.0.0.0 = también el móvil en tu Wi-Fi.
+# No abras este puerto a internet en el router.
+direccion = "127.0.0.1"
+puerto = 8080
+
+[datos]
+carpeta = "datos"
+# Fotos y vídeos más antiguos se borran solos. El historial se conserva.
+dias_guardados = 30
